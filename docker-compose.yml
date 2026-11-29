@@ -8,14 +8,25 @@ services:
     volumes:
       - ./api:/spec:ro
 
+  dynamodb-local:
+    image: amazon/dynamodb-local:3.3.2
+    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-inMemory", "-disableTelemetry"]
+    ports:
+      - "8000:8000"
+
   app:
     build: ./docker/app
     profiles: ["tools"]
     working_dir: /src
+    environment:
+      TESTCONTAINERS_HOST_OVERRIDE: host.docker.internal
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - .:/src
       - go-mod-cache:/go/pkg/mod
       - go-build-cache:/root/.cache/go-build
+      - /var/run/docker.sock:/var/run/docker.sock
 
 volumes:
   go-mod-cache:

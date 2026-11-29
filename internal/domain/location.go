@@ -7,7 +7,6 @@ import "errors"
 var ErrInvalidLocation = errors.New("invalid location")
 
 // Location は予報を提供する地域。
-// 生成は NewLocation で行う。ゼロ値は有効な地域を表さない。
 // 座標は外部からの入力ではなく、このパッケージで定める予報地点の定義のため float64 で値として持つ。
 type Location struct {
 	code      string
@@ -15,7 +14,6 @@ type Location struct {
 	longitude float64
 }
 
-// 予報地点は各市役所（東京は都庁、名古屋は栄交差点）。
 var locations = map[string]Location{
 	"sapporo": {code: "sapporo", latitude: 43.0621, longitude: 141.3544},
 	"tokyo":   {code: "tokyo", latitude: 35.6895, longitude: 139.6917},

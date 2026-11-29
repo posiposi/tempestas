@@ -10,7 +10,7 @@ tempestas は、地域・日付を指定して天気予報を返すサーバー�
 
 - **MVPは `GET /weather` のみ。** 購読API、EventBridge（Scheduler とカスタムバス）、SQS、取得Lambda、通知Lambda、SES によるメール通知は次のフェーズで扱うため、頼まれない限り実装しない。完成形の通知フローは下記「通知フロー（次のフェーズ）」のとおり。
 - 進め方はウォーキングスケルトン方式（下記「進め方」の Step 1〜7）。まず Hello World を本番環境までデプロイし、IAM・ビルド・デプロイの経路を確立してから中身を足す。
-- 現時点では `cmd/api`（固定のJSONを返す Hello World の Lambda）、`internal/adapter/handler`、`make build`、`terraform/envs/dev`（API Gateway + Lambda の定義。スロットリングは rate 5 / burst 10）、`internal/domain`（値オブジェクトとエンティティ `Forecast`）、`internal/usecase`（ユースケース `GetDailyForecast` と、ポート `ForecastCache` / `WeatherRepository`）、`internal/adapter/openmeteo`（`WeatherRepository` を実装する Open-Meteo のクライアント）のみ実装済みで、Hello World は dev 環境にデプロイして疎通を確認済み。下記のコマンドや構成のうち未実装のものは計画段階のもので、実装したら実際の内容に合わせてこのファイルを更新する。
+- 現時点では `cmd/api`（固定のJSONを返す Hello World の Lambda）、`internal/adapter/handler`、`make build`、`terraform/envs/dev`（API Gateway + Lambda の定義。スロットリングは rate 5 / burst 10）、`internal/domain`（値オブジェクトとエンティティ `Forecast`）、`internal/usecase`（ユースケース `GetDailyForecast` と、ポート `ForecastCache` / `WeatherRepository`）、`internal/adapter/openmeteo`（`WeatherRepository` を実装する Open-Meteo のクライアント）、`internal/adapter/dynamostore`（`ForecastCache` を実装する DynamoDB のキャッシュ）のみ実装済みで、Hello World は dev 環境にデプロイして疎通を確認済み。下記のコマンドや構成のうち未実装のものは計画段階のもので、実装したら実際の内容に合わせてこのファイルを更新する。
 
 ## 進め方
 
@@ -55,7 +55,7 @@ make build                     # 開発用コンテナで GOOS=linux GOARCH=arm6
 make clean                     # build/ を削除
 go test ./...                  # 全テスト
 go test ./internal/domain -run TestForecastDate   # 単一テストを実行
-golangci-lint run              # 静的解析
+golangci-lint run ./...        # 静的解析（設定は .golangci.yml）
 terraform -chdir=terraform/envs/dev fmt -check && terraform -chdir=terraform/envs/dev validate && terraform -chdir=terraform/envs/dev plan
 ```
 
@@ -72,11 +72,18 @@ curl -i <weather_url>                                       # 200 が返るこ�
 aws logs tail /aws/lambda/tempestas-dev-api --since 30m    # Lambda のログを確認
 ```
 
-DynamoDB の結合テストは testcontainers（DynamoDB Local）を使うため、Docker が起動している必要がある。
+DynamoDB の結合テストは testcontainers（DynamoDB Local）を使うため、Docker が起動している必要がある。テストは開発用コンテナの中で実行するので、testcontainers がコンテナの中からホストの Docker を使えるように、`docker-compose.yml` の `app` サービスに次を設定している。
+
+- `/var/run/docker.sock` のマウント: コンテナの中からホストの Docker デーモンに接続し、DynamoDB Local のコンテナを起動するため。
+- `TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal`: 起動した DynamoDB Local のポートはホストに公開されるので、開発用コンテナからはホスト経由で接続する必要があるため（既定のままだとコンテナ自身の localhost に接続してしまう）。
+- `extra_hosts: host.docker.internal:host-gateway`: Docker Desktop では `host.docker.internal` が最初から引けるが、Linux（GitHub Actions のランナーなど）では引けないため。
+
+結合テストと `docker-compose.yml` の `dynamodb-local` サービスは、同じバージョンの DynamoDB Local のイメージを使う（バージョンを上げるときは両方をそろえる）。
 
 ### ツールのバージョン
 
-- **Go 1.27.3:** ローカルの Go は gopls などエディタ用にだけ使い、ビルド・テスト・lint は Docker のコンテナ（Go 1.27.3）の中で行う。上記の `go` / `golangci-lint` のコマンドは、コンテナの中で実行する想定。`make` はホストで実行し、ビルドなどは Makefile の中からコンテナを呼び出す。開発用コンテナは `docker-compose.yml` の `app` サービス（profile `tools` のため `docker compose up` では起動しない）で、`docker compose run --rm app go build ./...` のように使う。イメージは `docker/app/Dockerfile`（`golang:1.27.3` に `zip` を追加したもの）。ソースコードはバインドマウントでホストと共有しているので、編集はホストで行う。
+- **Go 1.27.3:** ローカルの Go は gopls などエディタ用にだけ使い、ビルド・テスト・lint は Docker のコンテナ（Go 1.27.3）の中で行う。上記の `go` / `golangci-lint` のコマンドは、コンテナの中で実行する想定。`make` はホストで実行し、ビルドなどは Makefile の中からコンテナを呼び出す。開発用コンテナは `docker-compose.yml` の `app` サービス（profile `tools` のため `docker compose up` では起動しない）で、`docker compose run --rm app go build ./...` のように使う。イメージは `docker/app/Dockerfile`（`golang:1.27.3` に `zip` と golangci-lint を追加したもの）。ソースコードはバインドマウントでホストと共有しているので、編集はホストで行う。
+- **golangci-lint v2.15.0:** 開発用コンテナに `go install` で入れ、コンテナの Go 1.27.3 でビルドする。golangci-lint は自身をビルドした Go の `go/types` などで解析するため、ビルドした Go が `go.mod` の Go より古いと解析できない（ビルド済みのバイナリやホストに入れたものではバージョンがずれることがある）。Go 1.27 に対応したのは v2.13.0 から。Go を上げるときは、新しい Go に対応した版に上げる。
 - **Terraform 1.17.1:** ローカルにインストールしたものを使う。
 - **make:** ホストに必要（macOS と GitHub Actions の Ubuntu ランナーには最初から入っている）。
 
@@ -109,7 +116,22 @@ DynamoDB の結合テストは testcontainers（DynamoDB Local）を使うため
 
 - テーブル `weather-notify`。次のフェーズで購読情報も同じテーブルに入れる**シングルテーブル設計**を前提にしている。
 - キーは `PK = LOC#<location>`、`SK = DATE#<YYYY-MM-DD>`。MVPのアクセスパターンは `GetItem` 1種類だけ。
-- `expiresAt`（UNIX秒）は TTL 属性で、取得からおよそ3時間後に設定する。
+- `expiresAt`（UNIX秒）は TTL 属性で、取得からおよそ3時間後に設定する。TTL は期限が来てもすぐにはアイテムを消さない（数日遅れることもある）ため、読み込むときにも `expiresAt` を現在時刻と比べ、期限切れならキャッシュにないものとして扱う。
+- 予報のアイテムの属性は次のとおり。PK には地域コードを自然キーとして使うので、**地域コードは一度公開したら変えない**。
+
+  | 属性 | 型 | 例 | 補足 |
+  |---|---|---|---|
+  | `PK` | S | `LOC#tokyo` | |
+  | `SK` | S | `DATE#2026-11-23` | |
+  | `location` | S | `tokyo` | キーを分解しなくて済むよう、別の属性にも持つ |
+  | `date` | S | `2026-11-23` | 同上 |
+  | `weather` | S | `clear` | WMO のコードではなく、ドメインの値で保存する（外部 API を変えてもキャッシュの形が変わらないように） |
+  | `maxTemperature` / `minTemperature` | N | `18.2` | 中身で検索しないので、入れ子の Map にせず平らに持つ |
+  | `precipitationProbability` | N | `10` | |
+  | `expiresAt` | N | `1795400000` | TTL 属性（UNIX 秒） |
+
+- 読み込んだアイテムは、地域と日付はキーに使った引数の値を使い、それ以外の値はドメインのファクトリ関数で生成する。値がドメインの検証を通らない場合は `dynamostore.ErrInvalidItem` を返し、ドメインのエラーは `errors.Is` で判別できないようにする（外部 API から受け取った値の検証エラー（502）と取り違えないようにするため。ハンドラでは 500 になる）。
+- アダプタ `internal/adapter/dynamostore` は AWS SDK で直接 `GetItem` / `PutItem` を呼び、汎用のデータアクセス層や ORM は挟まない（ユースケースとの境界はポートで切れていて、アクセスパターンも `GetItem` 1種類だけのため）。次のフェーズで購読情報を足すときも、このパッケージに実装を足す。
 - 次のフェーズでは、通知Lambdaが地域から購読者を引くアクセスパターンと、通知済みを記録する冪等キー（購読ID + 日付）が加わる。購読情報のキー設計は購読APIを設計するときに決める。
 
 ### 通知フロー（次のフェーズ）
@@ -142,12 +164,30 @@ DynamoDB の結合テストは testcontainers（DynamoDB Local）を使うため
 
 `log/slog` を使い、JSON形式で出力する（CloudWatch Logs Insights で検索できるようにするため）。Lambda の `log_format` も `JSON` にしているので、Lambda が出す `platform.start` / `platform.report` などのログも JSON になり、アプリのログと同じ形式で検索できる。
 
-### コメント（godoc）
+## コードコメント方針
 
-[Go Doc Comments](https://go.dev/doc/comment) と [Go Code Review Comments](https://go.dev/wiki/CodeReviewComments#doc-comments) の慣習に従う。意味はまず名前と型で表し、コメントは名前と型で表せないことの補足に限る。
+### 原則
+コメントは「コードを読んでも復元できない情報」のみ記載する。
+具体的には「現在進行形のWHY（なぜこの実装を選んだか）」のみをコード内に残す。
 
-- パッケージコメントは必ず書く（`// Package handler は…`）。`main` パッケージは `// Command api は…` の形にする。
-- エクスポートした識別子には doc コメントを書き、識別子名から書き始める（`// New は…`）。
-- 非公開の識別子には原則書かない。込み入ったものや、理由がコードから読み取れないもの（一時的な実装、いつ消すかなど）にだけ書く。
-- `@param` / `@return` のようなタグは使わず、文章で書く。引数や戻り値は名前でそのまま参照し、戻り値が複数で説明しにくいときは戻り値に名前を付ける。
-- 書くのは、エラーを返す条件、値の範囲や単位、`nil` やゼロ値の意味、副作用、並行に呼んでも安全かなど、使う側が知っておくべき契約。名前を言い換えるだけのコメント（`// GetWeather は天気を取得する。`）は書かない。
+### 情報の置き場所（これを必ず守ること）
+- 変更履歴・実装経緯 → Gitコミットメッセージ
+- チケット・タスク参照 → Issue番号のみ（例: `# see: #892`）
+- 仕様・設計背景 → このCLAUDE.mdまたは設計ドキュメント
+- 現在進行形のWHY → コード内コメント（唯一ここに書くもの）
+
+### 禁止する具体的なパターン（NG例）
+以下の形式のコメントは書かない:
+
+# ❌ 型・引数の説明（シグネチャで分かる）
+# price: 商品価格（float）
+# rate: 割引率（float, 0〜1）
+
+# ❌ 処理の言い換え（コードを読めば分かる）
+# リストをループしてフィルタリングする
+
+# ❌ 使用例（doctestまたはテストコードに書く）
+# 例: calculate_discount(1000, 0.2) → 800.0
+
+# ❌ 変更履歴・担当者（Gitログに書く）
+# 2024-03-01 〇〇対応のため修正
