@@ -1,0 +1,11 @@
+# golangci-lint v2 の設定。
+version: "2"
+
+linters:
+  # errcheck、govet、ineffassign、staticcheck、unused の標準セット。
+  default: standard
+  exclusions:
+    # defer resp.Body.Close() のように、慣習としてエラーを確かめない呼び出しを errcheck の対象から外す
+    # （v1 では既定で外れていたが、v2 では明示する必要がある）。
+    presets:
+      - std-error-handling
