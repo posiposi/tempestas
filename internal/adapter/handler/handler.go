@@ -24,7 +24,6 @@ type forecaster interface {
 // New は API のルーティングを設定した http.Handler を返す。
 // now は date を省略したときの当日の決定と、date の範囲の検証に使う。
 // 500 と 502 を返すときは、元のエラーを logger にエラーレベルで出力する。
-// どの引数にも nil は渡せない。
 func New(f forecaster, now func() time.Time, logger *slog.Logger) http.Handler {
 	h := &weatherHandler{forecaster: f, now: now, logger: logger}
 	mux := http.NewServeMux()
