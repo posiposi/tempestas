@@ -86,7 +86,12 @@ func createTable(t *testing.T) string {
 }
 
 func newCache(tableName string) *dynamostore.ForecastCache {
-	return dynamostore.NewForecastCache(testClient, tableName, func() time.Time { return testNow })
+	return newCacheAt(tableName, testNow)
+}
+
+// newCacheAt は現在時刻を now に固定した ForecastCache を返す。
+func newCacheAt(tableName string, now time.Time) *dynamostore.ForecastCache {
+	return dynamostore.NewForecastCache(testClient, tableName, func() time.Time { return now })
 }
 
 func locationAndDate(t *testing.T) (domain.Location, domain.ForecastDate) {
@@ -191,6 +196,49 @@ func TestForecastCache_GetByLocationAndDate_NotCached(t *testing.T) {
 	if got != nil {
 		t.Errorf("GetByLocationAndDate = %+v, want nil", *got)
 	}
+}
+
+func TestForecastCache_GetByLocationAndDate_BeforeExpiry(t *testing.T) {
+	ctx := context.Background()
+	tableName := createTable(t)
+	loc, date := locationAndDate(t)
+	want := newForecast(t, "rain", 18.2, 9.5, 40)
+	if err := newCache(tableName).Save(ctx, want); err != nil {
+		t.Fatalf("Save returned error: %v", err)
+	}
+
+	got, err := newCacheAt(tableName, testNow.Add(3*time.Hour-time.Second)).GetByLocationAndDate(ctx, loc, date)
+
+	if err != nil {
+		t.Fatalf("GetByLocationAndDate returned error: %v", err)
+	}
+	if got == nil || *got != want {
+		t.Errorf("GetByLocationAndDate = %v, want %+v", got, want)
+	}
+}
+
+// TestForecastCache_GetByLocationAndDate_Expired は、DynamoDB の TTL がまだ消していない期限切れのアイテムを
+// キャッシュにないものとして扱うことを確かめる（TTL は期限が来てもすぐには消さないため）。
+func TestForecastCache_GetByLocationAndDate_Expired(t *testing.T) {
+	ctx := context.Background()
+	tableName := createTable(t)
+	loc, date := locationAndDate(t)
+	if err := newCache(tableName).Save(ctx, newForecast(t, "rain", 18.2, 9.5, 40)); err != nil {
+		t.Fatalf("Save returned error: %v", err)
+	}
+
+	// 期限ちょうどと期限後
+	for _, elapsed := range []time.Duration{3 * time.Hour, 4 * time.Hour} {
+		got, err := newCacheAt(tableName, testNow.Add(elapsed)).GetByLocationAndDate(ctx, loc, date)
+
+		if err != nil {
+			t.Fatalf("%v after save: GetByLocationAndDate returned error: %v", elapsed, err)
+		}
+		if got != nil {
+			t.Errorf("%v after save: GetByLocationAndDate = %+v, want nil", elapsed, *got)
+		}
+	}
+	getRawItem(t, tableName) // アイテム自体はまだ残っている
 }
 
 func TestForecastCache_Save_Overwrites(t *testing.T) {

@@ -45,7 +45,8 @@ func NewForecastCache(client *dynamodb.Client, tableName string, now func() time
 }
 
 // GetByLocationAndDate は location の date の予報を GetItem で読み込む。
-// キャッシュにない場合は nil, nil を返す。
+// キャッシュにない場合と、期限（expiresAt）が now 以前の場合は nil, nil を返す。
+// DynamoDB の TTL は期限が来てもすぐにはアイテムを消さないため、期限はここでも確かめる。
 // 返す予報の地域と日付は引数の location と date で、アイテムの location / date 属性は使わない。
 // アイテムが予報として読めない場合は ErrInvalidItem を包んだエラーを返す。
 func (c *ForecastCache) GetByLocationAndDate(ctx context.Context, location domain.Location, date domain.ForecastDate) (*domain.Forecast, error) {
@@ -62,6 +63,9 @@ func (c *ForecastCache) GetByLocationAndDate(ctx context.Context, location domai
 	var item forecastItem
 	if err := attributevalue.UnmarshalMap(out.Item, &item); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidItem, err)
+	}
+	if !c.now().Before(time.Unix(item.ExpiresAt, 0)) {
+		return nil, nil
 	}
 	forecast, err := item.toForecast(location, date)
 	if err != nil {
