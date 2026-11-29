@@ -25,8 +25,8 @@ type forecaster interface {
 // now は date を省略したときの当日の決定と、date の範囲の検証に使う。
 // 500 と 502 を返すときは、元のエラーを logger にエラーレベルで出力する。
 // どの引数にも nil は渡せない。
-func New(forecaster forecaster, now func() time.Time, logger *slog.Logger) http.Handler {
-	h := &weatherHandler{forecaster: forecaster, now: now, logger: logger}
+func New(f forecaster, now func() time.Time, logger *slog.Logger) http.Handler {
+	h := &weatherHandler{forecaster: f, now: now, logger: logger}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /weather", h.getWeather)
 	return mux
