@@ -164,6 +164,18 @@ func TestGetWeather_InvalidRequest(t *testing.T) {
 			wantMessage: "unsupported location",
 		},
 		{
+			name:        "location が複数あると、どれを使うか決められないので 400",
+			targets:     []string{"/weather?location=tokyo&location=osaka", "/weather?location=tokyo&location=tokyo"},
+			wantCode:    "INVALID_LOCATION",
+			wantMessage: "unsupported location",
+		},
+		{
+			name:        "date が複数あると、どれを使うか決められないので 400",
+			targets:     []string{"/weather?location=tokyo&date=2026-11-18&date=2026-11-19", "/weather?location=tokyo&date=2026-11-18&date="},
+			wantCode:    "INVALID_DATE",
+			wantMessage: "date must be YYYY-MM-DD between today and 6 days later (JST)",
+		},
+		{
 			name:        "date の形式が不正なら 400",
 			targets:     []string{"/weather?location=tokyo&date=2026-11-1", "/weather?location=tokyo&date=2026/11/18"},
 			wantCode:    "INVALID_DATE",

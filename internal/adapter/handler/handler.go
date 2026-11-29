@@ -68,7 +68,13 @@ func (h *weatherHandler) getWeather(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	query := r.URL.Query()
 
-	location, err := domain.NewLocation(query.Get("location"))
+	// 同じパラメータが複数あるとどれを使うか決められないため、先頭の値を使わずに不正なリクエストとして扱う。
+	locationValues := query["location"]
+	if len(locationValues) != 1 {
+		writeJSON(w, http.StatusBadRequest, invalidLocationResponse)
+		return
+	}
+	location, err := domain.NewLocation(locationValues[0])
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, invalidLocationResponse)
 		return
@@ -77,8 +83,12 @@ func (h *weatherHandler) getWeather(w http.ResponseWriter, r *http.Request) {
 	now := h.now()
 	date := domain.TodayForecastDate(now)
 	// `?date=` のように値が空でも、省略とはみなさず不正な日付として扱う。
-	if query.Has("date") {
-		date, err = domain.NewForecastDate(query.Get("date"), now)
+	if dateValues, ok := query["date"]; ok {
+		if len(dateValues) != 1 {
+			writeJSON(w, http.StatusBadRequest, invalidDateResponse)
+			return
+		}
+		date, err = domain.NewForecastDate(dateValues[0], now)
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, invalidDateResponse)
 			return
