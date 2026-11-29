@@ -8,14 +8,33 @@ services:
     volumes:
       - ./api:/spec:ro
 
+  # ローカルサーバー（cmd/local）が使うキャッシュ。中身はキャッシュだけなので、永続化せずメモリに置く。
+  # -sharedDb: 接続するクライアントのリージョンや認証情報によらず、同じデータを使う。
+  dynamodb-local:
+    image: amazon/dynamodb-local:3.3.2
+    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-inMemory", "-disableTelemetry"]
+    ports:
+      - "8000:8000"
+
   app:
     build: ./docker/app
     profiles: ["tools"]
     working_dir: /src
+    # 結合テストの testcontainers が、このコンテナの中からホストの Docker を使ってコンテナを起動する。
+    # - docker.sock: ホストの Docker デーモンに接続する
+    # - TESTCONTAINERS_HOST_OVERRIDE: 起動したコンテナはホストのポートに公開されるので、
+    #   このコンテナからはホスト（host.docker.internal）経由で接続する
+    # - extra_hosts: Linux（GitHub Actions など）では host.docker.internal が自動では引けないため、
+    #   ホストのゲートウェイに向ける（Docker Desktop では最初から引ける）
+    environment:
+      TESTCONTAINERS_HOST_OVERRIDE: host.docker.internal
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - .:/src
       - go-mod-cache:/go/pkg/mod
       - go-build-cache:/root/.cache/go-build
+      - /var/run/docker.sock:/var/run/docker.sock
 
 volumes:
   go-mod-cache:
