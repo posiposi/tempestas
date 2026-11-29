@@ -16,7 +16,7 @@ import (
 )
 
 // forecaster はハンドラが使うユースケース（usecase.GetDailyForecast）。
-// ハンドラを具体的な型に依存させず、テストで偽物に差し替えるため、使う側のこのパッケージに定義する。
+// ハンドラを具体的な型に依存させず、テストでmockに差し替えるため、使う側のこのパッケージに定義する。
 type forecaster interface {
 	Execute(ctx context.Context, location domain.Location, date domain.ForecastDate) (domain.Forecast, error)
 }
