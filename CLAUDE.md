@@ -10,7 +10,7 @@ tempestas は、地域・日付を指定して天気予報を返すサーバー�
 
 - **MVPは `GET /weather` のみ。** 購読API、EventBridge（Scheduler とカスタムバス）、SQS、取得Lambda、通知Lambda、SES によるメール通知は次のフェーズで扱うため、頼まれない限り実装しない。完成形の通知フローは下記「通知フロー（次のフェーズ）」のとおり。
 - 進め方はウォーキングスケルトン方式（下記「進め方」の Step 1〜7）。まず Hello World を本番環境までデプロイし、IAM・ビルド・デプロイの経路を確立してから中身を足す。
-- 現時点では `cmd/api`（固定のJSONを返す Hello World の Lambda）、`internal/adapter/handler`、`make build`、`terraform/envs/dev`（API Gateway + Lambda の定義。スロットリングは rate 5 / burst 10）、`internal/domain`（値オブジェクトとエンティティ `Forecast`）、`internal/usecase`（ユースケース `GetDailyForecast` と、ポート `ForecastCache` / `WeatherRepository`）、`internal/adapter/openmeteo`（`WeatherRepository` を実装する Open-Meteo のクライアント）、`internal/adapter/dynamostore`（`ForecastCache` を実装する DynamoDB のキャッシュ）のみ実装済みで、Hello World は dev 環境にデプロイして疎通を確認済み。下記のコマンドや構成のうち未実装のものは計画段階のもので、実装したら実際の内容に合わせてこのファイルを更新する。
+- 現時点では `cmd/api`（Lambda のエントリポイント。本物のアダプタはまだ組み立てておらず、常にエラーを返す仮のユースケースを渡しているので `GET /weather` は 500 を返す）、`internal/adapter/handler`（`GET /weather` のハンドラ。リクエストの検証とエラーから HTTP ステータスへの対応付け）、`make build`、`terraform/envs/dev`（API Gateway + Lambda の定義。スロットリングは rate 5 / burst 10）、`internal/domain`（値オブジェクトとエンティティ `Forecast`）、`internal/usecase`（ユースケース `GetDailyForecast` と、ポート `ForecastCache` / `WeatherRepository`）、`internal/adapter/openmeteo`（`WeatherRepository` を実装する Open-Meteo のクライアント）、`internal/adapter/dynamostore`（`ForecastCache` を実装する DynamoDB のキャッシュ）のみ実装済み。Hello World は dev 環境にデプロイして疎通を確認済み（ハンドラを本実装したあとは未デプロイ）。下記のコマンドや構成のうち未実装のものは計画段階のもので、実装したら実際の内容に合わせてこのファイルを更新する。
 
 ## 進め方
 
@@ -68,7 +68,7 @@ make build
 terraform -chdir=terraform/envs/dev plan
 terraform -chdir=terraform/envs/dev apply
 terraform -chdir=terraform/envs/dev output weather_url     # API の URL を表示
-curl -i <weather_url>                                       # 200 が返ることを確認
+curl -i '<weather_url>?location=tokyo'                      # 200 が返ることを確認（アダプタを組み立てるまでは 500）
 aws logs tail /aws/lambda/tempestas-dev-api --since 30m    # Lambda のログを確認
 ```
 
@@ -104,7 +104,7 @@ DynamoDB の結合テストは testcontainers（DynamoDB Local）を使うため
   - キャッシュへの保存に失敗したときは、予報は取得できているのでエラーにせず、エラーレベルのログを出して予報を返す。
   - キャッシュの保存先やその技術（期限の設定方法など）はアダプタの都合なので、ユースケースは知らない。
   - APIの入口からも次のフェーズのバッチ（定期実行）からも同じユースケースを呼ぶため、HTTP や Lambda などの入口に依存する処理を入れない。通知のためのイベントの発行もユースケースには入れない（理由は「通知フロー（次のフェーズ）」）。
-  - ユニットテストではポートを偽物に差し替える（TDDで進める）。
+  - ユニットテストではポートを mock に差し替える（TDDで進める）。
 - **アダプタ** — 入口（HTTP ハンドラ）と、ポートの実装（外部APIのクライアント、キャッシュ）。
   - HTTP ハンドラは標準ライブラリで書き、HTTPフレームワークは使わない。ユースケースは、ハンドラ側に定義した非公開のインターフェース越しに呼ぶ。
   - エラーと HTTP ステータスの対応は、利用者の入力のバリデーションエラーを 400、外部APIの失敗（必要な値が欠けている場合や、受け取った値がドメインの検証を通らない場合を含む）を 502、キャッシュの読み書きの失敗などそれ以外を 500 とする。
@@ -164,11 +164,17 @@ DynamoDB の結合テストは testcontainers（DynamoDB Local）を使うため
 
 `log/slog` を使い、JSON形式で出力する（CloudWatch Logs Insights で検索できるようにするため）。Lambda の `log_format` も `JSON` にしているので、Lambda が出す `platform.start` / `platform.report` などのログも JSON になり、アプリのログと同じ形式で検索できる。
 
+## 実装規約
+
+- テストで差し替える実装は、コメント・ドキュメント・コミットメッセージ・PR で「mock」と書き、「偽物」とは書かない。
+
 ## コードコメント方針
 
 ### 原則
 コメントは「コードを読んでも復元できない情報」のみ記載する。
 具体的には「現在進行形のWHY（なぜこの実装を選んだか）」のみをコード内に残す。
+コード内コメントには「現在進行形のWHY」のみを書く。
+変更履歴はGitに、チケット参照はIssueに、設計背景はこのファイルに書く。
 
 ### 情報の置き場所（これを必ず守ること）
 - 変更履歴・実装経緯 → Gitコミットメッセージ

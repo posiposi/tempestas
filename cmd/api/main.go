@@ -4,13 +4,28 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"log/slog"
+	"os"
+	"time"
+
 	"github.com/aws/aws-lambda-go/lambda"
 	"github.com/awslabs/aws-lambda-go-api-proxy/httpadapter"
 
 	"github.com/posiposi/tempestas/internal/adapter/handler"
+	"github.com/posiposi/tempestas/internal/domain"
 )
 
+// notAssembledForecaster は本物のアダプタを組み立てるまでの仮のユースケースで、常にエラー（500）を返す。
+type notAssembledForecaster struct{}
+
+func (notAssembledForecaster) Execute(context.Context, domain.Location, domain.ForecastDate) (domain.Forecast, error) {
+	return domain.Forecast{}, errors.New("forecaster is not assembled yet")
+}
+
 func main() {
-	adapter := httpadapter.NewV2(handler.New())
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	adapter := httpadapter.NewV2(handler.New(notAssembledForecaster{}, time.Now, logger))
 	lambda.Start(adapter.ProxyWithContext)
 }

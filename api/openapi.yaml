@@ -48,7 +48,7 @@ paths:
                 invalidDate:
                   value:
                     code: INVALID_DATE
-                    message: date must be between today and 6 days later (JST)
+                    message: date must be YYYY-MM-DD between today and 6 days later (JST)
         '500':
           description: 内部サーバーエラー
           content:
