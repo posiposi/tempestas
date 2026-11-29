@@ -8,6 +8,7 @@ var ErrInvalidLocation = errors.New("invalid location")
 
 // Location は予報を提供する地域。
 // 生成は NewLocation で行う。ゼロ値は有効な地域を表さない。
+// 地域コードは API の入力やキャッシュのキーとして外部に出る識別子なので、一度公開したら変えない。
 // 座標は外部からの入力ではなく、このパッケージで定める予報地点の定義のため float64 で値として持つ。
 type Location struct {
 	code      string
