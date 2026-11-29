@@ -23,7 +23,6 @@ import (
 // dynamoDBLocalImage は docker-compose.yml の dynamodb-local と同じバージョンにそろえる。
 const dynamoDBLocalImage = "amazon/dynamodb-local:3.3.2"
 
-// JST では 2026-11-23 12:00。
 var testNow = time.Date(2026, 11, 23, 3, 0, 0, 0, time.UTC)
 
 var (
@@ -62,8 +61,6 @@ func runTests(m *testing.M) int {
 	return m.Run()
 }
 
-// createTable はテストごとに別のテーブルを作り、その名前を返す。
-// キーは本番のテーブル weather-notify と同じ。
 func createTable(t *testing.T) string {
 	t.Helper()
 	name := fmt.Sprintf("weather-notify-%d", tableCounter.Add(1))
@@ -89,7 +86,6 @@ func newCache(tableName string) *dynamostore.ForecastCache {
 	return newCacheAt(tableName, testNow)
 }
 
-// newCacheAt は現在時刻を now に固定した ForecastCache を返す。
 func newCacheAt(tableName string, now time.Time) *dynamostore.ForecastCache {
 	return dynamostore.NewForecastCache(testClient, tableName, func() time.Time { return now })
 }
@@ -227,7 +223,6 @@ func TestForecastCache_GetByLocationAndDate_Expired(t *testing.T) {
 		t.Fatalf("Save returned error: %v", err)
 	}
 
-	// 期限ちょうどと期限後
 	for _, elapsed := range []time.Duration{3 * time.Hour, 4 * time.Hour} {
 		got, err := newCacheAt(tableName, testNow.Add(elapsed)).GetByLocationAndDate(ctx, loc, date)
 
@@ -238,7 +233,7 @@ func TestForecastCache_GetByLocationAndDate_Expired(t *testing.T) {
 			t.Errorf("%v after save: GetByLocationAndDate = %+v, want nil", elapsed, *got)
 		}
 	}
-	getRawItem(t, tableName) // アイテム自体はまだ残っている
+	getRawItem(t, tableName)
 }
 
 func TestForecastCache_Save_Overwrites(t *testing.T) {
@@ -266,8 +261,7 @@ func TestForecastCache_Save_Overwrites(t *testing.T) {
 	}
 }
 
-// TestForecastCache_Save_ItemAttributes は CLAUDE.md の「DynamoDB」節に書いたアイテムの形で保存することを確かめる。
-// expiresAt は注入した現在時刻の3時間後になる。
+// TestForecastCache_Save_ItemAttributes は アイテムの形で保存することを確かめる。
 func TestForecastCache_Save_ItemAttributes(t *testing.T) {
 	tableName := createTable(t)
 	cache := newCache(tableName)
@@ -317,8 +311,7 @@ func TestForecastCache_Save_ItemAttributes(t *testing.T) {
 
 func TestForecastCache_GetByLocationAndDate_InvalidItem(t *testing.T) {
 	tests := []struct {
-		name string
-		// override は正しいアイテムの属性を上書きする。
+		name      string
 		override  map[string]types.AttributeValue
 		domainErr error
 	}{
