@@ -94,12 +94,46 @@ func newTestLogger(buf *bytes.Buffer) *slog.Logger {
 	return slog.New(slog.NewJSONHandler(buf, nil))
 }
 
+type logRecord struct {
+	Level    string `json:"level"`
+	Msg      string `json:"msg"`
+	Location string `json:"location"`
+	Date     string `json:"date"`
+}
+
+func parseLogRecords(t *testing.T, buf *bytes.Buffer) []logRecord {
+	t.Helper()
+	var records []logRecord
+	dec := json.NewDecoder(buf)
+	for dec.More() {
+		var r logRecord
+		if err := dec.Decode(&r); err != nil {
+			t.Fatalf("want JSON log records, got %q: %v", buf.String(), err)
+		}
+		records = append(records, r)
+	}
+	return records
+}
+
+// assertInfoLog は、キャッシュから返したか外部 API から取得したかをログで判別できることを確かめる。
+func assertInfoLog(t *testing.T, records []logRecord, msg string, loc domain.Location, date domain.ForecastDate) {
+	t.Helper()
+	want := logRecord{Level: slog.LevelInfo.String(), Msg: msg, Location: loc.Code(), Date: date.String()}
+	for _, r := range records {
+		if r == want {
+			return
+		}
+	}
+	t.Errorf("log records = %+v, want to contain %+v", records, want)
+}
+
 func TestGetDailyForecast_CacheHit(t *testing.T) {
 	loc, date := locationAndDateFixture(t)
 	cached := forecastFixture(t, loc, date, "clear")
 	forecastCache := &fakeForecastCache{forecast: &cached}
 	weatherRepository := &fakeWeatherRepository{}
-	uc := usecase.NewGetDailyForecast(forecastCache, weatherRepository, newTestLogger(&bytes.Buffer{}))
+	var logs bytes.Buffer
+	uc := usecase.NewGetDailyForecast(forecastCache, weatherRepository, newTestLogger(&logs))
 
 	got, err := uc.Execute(context.Background(), loc, date)
 	if err != nil {
@@ -117,6 +151,7 @@ func TestGetDailyForecast_CacheHit(t *testing.T) {
 	if forecastCache.saved != nil {
 		t.Errorf("ForecastCache.Save called with %v, want not called on cache hit", *forecastCache.saved)
 	}
+	assertInfoLog(t, parseLogRecords(t, &logs), "forecast found in cache", loc, date)
 }
 
 func TestGetDailyForecast_CacheMiss(t *testing.T) {
@@ -124,7 +159,8 @@ func TestGetDailyForecast_CacheMiss(t *testing.T) {
 	fetched := forecastFixture(t, loc, date, "rain")
 	forecastCache := &fakeForecastCache{}
 	weatherRepository := &fakeWeatherRepository{forecast: fetched}
-	uc := usecase.NewGetDailyForecast(forecastCache, weatherRepository, newTestLogger(&bytes.Buffer{}))
+	var logs bytes.Buffer
+	uc := usecase.NewGetDailyForecast(forecastCache, weatherRepository, newTestLogger(&logs))
 
 	got, err := uc.Execute(context.Background(), loc, date)
 	if err != nil {
@@ -145,6 +181,7 @@ func TestGetDailyForecast_CacheMiss(t *testing.T) {
 	if *forecastCache.saved != fetched {
 		t.Errorf("ForecastCache.Save called with %v, want %v", *forecastCache.saved, fetched)
 	}
+	assertInfoLog(t, parseLogRecords(t, &logs), "forecast fetched from weather API", loc, date)
 }
 
 // 保存に失敗しても取得した予報は返し、失敗はエラーレベルのログに残す。
@@ -164,14 +201,15 @@ func TestGetDailyForecast_SaveFailed(t *testing.T) {
 		t.Errorf("Execute() = %v, want %v", got, fetched)
 	}
 
-	var record struct {
-		Level string `json:"level"`
+	records := parseLogRecords(t, &logs)
+	var errorRecords int
+	for _, r := range records {
+		if r.Level == slog.LevelError.String() {
+			errorRecords++
+		}
 	}
-	if err := json.Unmarshal(logs.Bytes(), &record); err != nil {
-		t.Fatalf("want one JSON log record, got %q: %v", logs.String(), err)
-	}
-	if record.Level != slog.LevelError.String() {
-		t.Errorf("log level = %q, want %q", record.Level, slog.LevelError.String())
+	if errorRecords != 1 {
+		t.Errorf("log records = %+v, want exactly one %s record", records, slog.LevelError)
 	}
 }
 
