@@ -10,7 +10,7 @@ tempestas は、地域・日付を指定して天気予報を返すサーバー�
 
 - **MVPは `GET /weather` のみ。** 購読API、EventBridge（Scheduler とカスタムバス）、SQS、取得Lambda、通知Lambda、SES によるメール通知は次のフェーズで扱うため、頼まれない限り実装しない。完成形の通知フローは下記「通知フロー（次のフェーズ）」のとおり。
 - 進め方はウォーキングスケルトン方式（下記「進め方」の Step 1〜7）。まず Hello World を本番環境までデプロイし、IAM・ビルド・デプロイの経路を確立してから中身を足す。
-- 現時点では `cmd/api`（Lambda のエントリポイント。本物のアダプタはまだ組み立てておらず、常にエラーを返す仮のユースケースを渡しているので `GET /weather` は 500 を返す）、`internal/adapter/handler`（`GET /weather` のハンドラ。リクエストの検証とエラーから HTTP ステータスへの対応付け）、`make build`、`terraform/envs/dev`（API Gateway + Lambda の定義。スロットリングは rate 5 / burst 10）、`internal/domain`（値オブジェクトとエンティティ `Forecast`）、`internal/usecase`（ユースケース `GetDailyForecast` と、ポート `ForecastCache` / `WeatherRepository`）、`internal/adapter/openmeteo`（`WeatherRepository` を実装する Open-Meteo のクライアント）、`internal/adapter/dynamostore`（`ForecastCache` を実装する DynamoDB のキャッシュ）のみ実装済み。Hello World は dev 環境にデプロイして疎通を確認済み（ハンドラを本実装したあとは未デプロイ）。下記のコマンドや構成のうち未実装のものは計画段階のもので、実装したら実際の内容に合わせてこのファイルを更新する。
+- 現時点では `cmd/api`（Lambda のエントリポイント。本物のアダプタはまだ組み立てておらず、常にエラーを返す仮のユースケースを渡しているので `GET /weather` は 500 を返す）、`internal/adapter/handler`（`GET /weather` のハンドラ。リクエストの検証とエラーから HTTP ステータスへの対応付け）、`cmd/local`（ローカル用の HTTP サーバー。本物のアダプタを組み立て、DynamoDB Local に接続する）、`make build`、`make run`、`terraform/envs/dev`（API Gateway + Lambda の定義。スロットリングは rate 5 / burst 10）、`internal/domain`（値オブジェクトとエンティティ `Forecast`）、`internal/usecase`（ユースケース `GetDailyForecast` と、ポート `ForecastCache` / `WeatherRepository`）、`internal/adapter/openmeteo`（`WeatherRepository` を実装する Open-Meteo のクライアント）、`internal/adapter/dynamostore`（`ForecastCache` を実装する DynamoDB のキャッシュ）のみ実装済み。Hello World は dev 環境にデプロイして疎通を確認済み（ハンドラを本実装したあとは未デプロイ）。下記のコマンドや構成のうち未実装のものは計画段階のもので、実装したら実際の内容に合わせてこのファイルを更新する。
 
 ## 進め方
 
@@ -46,11 +46,11 @@ tempestas は、地域・日付を指定して天気予報を返すサーバー�
    - ローカルでの起動手順（`docker compose up` → `make run`）
    - 今後の拡張予定（通知フロー）
 
-## コマンド（予定）
+## コマンド
 
 ```sh
-docker compose up -d           # Swagger UI（http://localhost:8081、api/openapi.yaml を表示）と DynamoDB Local（予定）を起動
-make run                       # cmd/local のHTTPサーバーをローカルで起動
+docker compose up -d           # Swagger UI（http://localhost:8081、api/openapi.yaml を表示）と DynamoDB Local（http://localhost:8000）を起動
+make run                       # 開発用コンテナで cmd/local の HTTP サーバーを起動（http://localhost:8080。Ctrl-C で停止）
 make build                     # 開発用コンテナで GOOS=linux GOARCH=arm64 の bootstrap をビルドし、build/api.zip にまとめる（Lambda provided.al2023 用）
 make clean                     # build/ を削除
 go test ./...                  # 全テスト
@@ -58,6 +58,21 @@ go test ./internal/domain -run TestForecastDate   # 単一テストを実行
 golangci-lint run ./...        # 静的解析（設定は .golangci.yml）
 terraform -chdir=terraform/envs/dev fmt -check && terraform -chdir=terraform/envs/dev validate && terraform -chdir=terraform/envs/dev plan
 ```
+
+### ローカルでの動作確認
+
+`make run` の前に `docker compose up -d` で DynamoDB Local を起動しておく。`cmd/local` は本物の Open-Meteo と DynamoDB Local を使い、ログは JSON で標準出力に出す。
+
+```sh
+docker compose up -d
+make run
+curl -i 'http://localhost:8080/weather?location=tokyo'      # 200。1回目は "forecast fetched from weather API"、2回目は "forecast found in cache" がログに出る
+curl -i 'http://localhost:8080/weather?location=atlantis'   # 400
+```
+
+- 設定は環境変数 `DYNAMODB_ENDPOINT` と `DYNAMODB_TABLE_NAME`（どちらも必須。`make run` が `http://dynamodb-local:8000` と `weather-notify` を渡す）。待ち受けのポートは `api/openapi.yaml` の `servers` に合わせて 8080 で固定。
+- DynamoDB Local は `-inMemory` で動かしていて再起動するとデータとテーブルが消えるため、`cmd/local` は起動のたびに `weather-notify` テーブルがなければ作る（あればそのまま使う）。キャッシュを消したいときは `docker compose restart dynamodb-local` する。
+- DynamoDB Local はクレデンシャルを検証しないので、`cmd/local` はダミーのクレデンシャルで接続する（ホストの SSO の認証情報をコンテナに持ち込まない）。
 
 ### デプロイ（dev 環境）
 
