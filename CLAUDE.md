@@ -93,7 +93,7 @@ DynamoDB の結合テストは testcontainers（DynamoDB Local）を使うため
 - `TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal`: 起動した DynamoDB Local のポートはホストに公開されるので、開発用コンテナからはホスト経由で接続する必要があるため（既定のままだとコンテナ自身の localhost に接続してしまう）。
 - `extra_hosts: host.docker.internal:host-gateway`: Docker Desktop では `host.docker.internal` が最初から引けるが、Linux（GitHub Actions のランナーなど）では引けないため。
 
-結合テストと `docker-compose.yml` の `dynamodb-local` サービスは、同じバージョンの DynamoDB Local のイメージを使う（バージョンを上げるときは両方をそろえる）。
+結合テスト（`internal/adapter/dynamostore` と `cmd/local`）と `docker-compose.yml` の `dynamodb-local` サービスは、同じバージョンの DynamoDB Local のイメージを使う（バージョンを上げるときはすべてそろえる）。
 
 ### ツールのバージョン
 
