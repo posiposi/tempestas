@@ -70,6 +70,8 @@ func run(logger *slog.Logger) error {
 		return err
 	case <-ctx.Done():
 	}
+	// shutdown を待つ間に2回目のシグナルを受けたら、既定の動作ですぐに終了させる。
+	stop()
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
