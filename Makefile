@@ -8,7 +8,7 @@ ZIP       := $(BUILD_DIR)/api.zip
 # 自動で取得せずに失敗させる（ビルドに使う Go をコンテナのバージョンに固定するため）。
 GO_RUN := docker compose run --rm --build -e GOOS=linux -e GOARCH=arm64 -e CGO_ENABLED=0 -e GOTOOLCHAIN=local app
 
-.PHONY: build clean
+.PHONY: build run clean
 
 # Lambda（provided.al2023 / arm64）用の bootstrap を作り、zip にまとめる。
 # - lambda.norpc: provided.al2023 では使わない RPC モードのコードを除く
@@ -24,6 +24,17 @@ build:
 		touch -d 1980-01-01T00:00:00Z $(BINARY) && \
 		rm -f $(ZIP) && \
 		zip -X -j $(ZIP) $(BINARY)'
+
+# cmd/local を開発用コンテナで起動する。先に docker compose up -d で dynamodb-local を起動しておく。
+# - docker compose run は compose のネットワークに入るので、DynamoDB Local にはサービス名で接続できる
+# - docker compose run はサービスの ports を公開しないため、-p で 8080 を公開する
+# - go run ではなくビルドしたバイナリを exec し、Ctrl-C や docker stop のシグナルを cmd/local が直接受け取れるようにする
+run:
+	docker compose run --rm --build -p 8080:8080 \
+		-e GOTOOLCHAIN=local \
+		-e DYNAMODB_ENDPOINT=http://dynamodb-local:8000 \
+		-e DYNAMODB_TABLE_NAME=weather-notify \
+		app sh -c 'go build -o /tmp/local ./cmd/local && exec /tmp/local'
 
 clean:
 	rm -rf $(BUILD_DIR)
