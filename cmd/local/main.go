@@ -71,7 +71,6 @@ func run(logger *slog.Logger) error {
 	case <-ctx.Done():
 	}
 
-	// 処理中のリクエストを終えてから止める。
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	if err := server.Shutdown(shutdownCtx); err != nil {

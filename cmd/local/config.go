@@ -10,7 +10,6 @@ type config struct {
 	tableName        string
 }
 
-// loadConfig は getenv（本番では os.Getenv）から設定を読み込む。
 // 既定値は持たせず、未設定や空の変数があればまとめてエラーにする
 // （接続先を取り違えたまま起動するより、起動時に気付けるようにするため）。
 func loadConfig(getenv func(string) string) (config, error) {
