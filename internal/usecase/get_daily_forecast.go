@@ -42,8 +42,8 @@ type GetDailyForecast struct {
 	logger            *slog.Logger
 }
 
-// NewGetDailyForecast は forecastCache と weatherRepository を使い、
-// キャッシュへの保存の失敗を logger に出力する GetDailyForecast を返す。
+// logger には、予報をキャッシュから返したか外部 API から取得したか（外部 API の呼び出し回数を追えるようにするため）と、
+// キャッシュへの保存の失敗を出力する。
 // どの引数にも nil は渡せない。
 func NewGetDailyForecast(forecastCache ForecastCache, weatherRepository WeatherRepository, logger *slog.Logger) *GetDailyForecast {
 	return &GetDailyForecast{forecastCache: forecastCache, weatherRepository: weatherRepository, logger: logger}
@@ -61,12 +61,16 @@ func (u *GetDailyForecast) Execute(ctx context.Context, location domain.Location
 		return domain.Forecast{}, err
 	}
 	if cached != nil {
+		u.logger.InfoContext(ctx, "forecast found in cache",
+			"location", location.Code(), "date", date.String())
 		return *cached, nil
 	}
 	forecast, err := u.weatherRepository.GetByLocationAndDate(ctx, location, date)
 	if err != nil {
 		return domain.Forecast{}, err
 	}
+	u.logger.InfoContext(ctx, "forecast fetched from weather API",
+		"location", location.Code(), "date", date.String())
 	if err := u.forecastCache.Save(ctx, forecast); err != nil {
 		u.logger.ErrorContext(ctx, "failed to save forecast to cache",
 			"location", location.Code(), "date", date.String(), "error", err)

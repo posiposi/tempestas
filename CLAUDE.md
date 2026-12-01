@@ -10,7 +10,7 @@ tempestas は、地域・日付を指定して天気予報を返すサーバー�
 
 - **MVPは `GET /weather` のみ。** 購読API、EventBridge（Scheduler とカスタムバス）、SQS、取得Lambda、通知Lambda、SES によるメール通知は次のフェーズで扱うため、頼まれない限り実装しない。完成形の通知フローは下記「通知フロー（次のフェーズ）」のとおり。
 - 進め方はウォーキングスケルトン方式（下記「進め方」の Step 1〜7）。まず Hello World を本番環境までデプロイし、IAM・ビルド・デプロイの経路を確立してから中身を足す。
-- 現時点では `cmd/api`（Lambda のエントリポイント。本物のアダプタはまだ組み立てておらず、常にエラーを返す仮のユースケースを渡しているので `GET /weather` は 500 を返す）、`internal/adapter/handler`（`GET /weather` のハンドラ。リクエストの検証とエラーから HTTP ステータスへの対応付け）、`make build`、`terraform/envs/dev`（API Gateway + Lambda の定義。スロットリングは rate 5 / burst 10）、`internal/domain`（値オブジェクトとエンティティ `Forecast`）、`internal/usecase`（ユースケース `GetDailyForecast` と、ポート `ForecastCache` / `WeatherRepository`）、`internal/adapter/openmeteo`（`WeatherRepository` を実装する Open-Meteo のクライアント）、`internal/adapter/dynamostore`（`ForecastCache` を実装する DynamoDB のキャッシュ）のみ実装済み。Hello World は dev 環境にデプロイして疎通を確認済み（ハンドラを本実装したあとは未デプロイ）。下記のコマンドや構成のうち未実装のものは計画段階のもので、実装したら実際の内容に合わせてこのファイルを更新する。
+- 現時点では `cmd/api`（Lambda のエントリポイント。本物のアダプタはまだ組み立てておらず、常にエラーを返す仮のユースケースを渡しているので `GET /weather` は 500 を返す）、`internal/adapter/handler`（`GET /weather` のハンドラ。リクエストの検証とエラーから HTTP ステータスへの対応付け）、`cmd/local`（ローカル用の HTTP サーバー。本物のアダプタを組み立て、DynamoDB Local に接続する）、`make build`、`make run`、`terraform/envs/dev`（API Gateway + Lambda の定義。スロットリングは rate 5 / burst 10）、`internal/domain`（値オブジェクトとエンティティ `Forecast`）、`internal/usecase`（ユースケース `GetDailyForecast` と、ポート `ForecastCache` / `WeatherRepository`）、`internal/adapter/openmeteo`（`WeatherRepository` を実装する Open-Meteo のクライアント）、`internal/adapter/dynamostore`（`ForecastCache` を実装する DynamoDB のキャッシュ）のみ実装済み。Hello World は dev 環境にデプロイして疎通を確認済み（ハンドラを本実装したあとは未デプロイ）。下記のコマンドや構成のうち未実装のものは計画段階のもので、実装したら実際の内容に合わせてこのファイルを更新する。
 
 ## 進め方
 
@@ -46,11 +46,11 @@ tempestas は、地域・日付を指定して天気予報を返すサーバー�
    - ローカルでの起動手順（`docker compose up` → `make run`）
    - 今後の拡張予定（通知フロー）
 
-## コマンド（予定）
+## コマンド
 
 ```sh
-docker compose up -d           # Swagger UI（http://localhost:8081、api/openapi.yaml を表示）と DynamoDB Local（予定）を起動
-make run                       # cmd/local のHTTPサーバーをローカルで起動
+docker compose up -d           # Swagger UI（http://localhost:8081、api/openapi.yaml を表示）と DynamoDB Local（http://localhost:8000）を起動
+make run                       # 開発用コンテナで cmd/local の HTTP サーバーを起動（http://localhost:8080。Ctrl-C で停止）
 make build                     # 開発用コンテナで GOOS=linux GOARCH=arm64 の bootstrap をビルドし、build/api.zip にまとめる（Lambda provided.al2023 用）
 make clean                     # build/ を削除
 go test ./...                  # 全テスト
@@ -58,6 +58,21 @@ go test ./internal/domain -run TestForecastDate   # 単一テストを実行
 golangci-lint run ./...        # 静的解析（設定は .golangci.yml）
 terraform -chdir=terraform/envs/dev fmt -check && terraform -chdir=terraform/envs/dev validate && terraform -chdir=terraform/envs/dev plan
 ```
+
+### ローカルでの動作確認
+
+`make run` の前に `docker compose up -d` で DynamoDB Local を起動しておく。`cmd/local` は本物の Open-Meteo と DynamoDB Local を使い、ログは JSON で標準出力に出す。
+
+```sh
+docker compose up -d
+make run
+curl -i 'http://localhost:8080/weather?location=tokyo'      # 200。1回目は "forecast fetched from weather API"、2回目は "forecast found in cache" がログに出る
+curl -i 'http://localhost:8080/weather?location=atlantis'   # 400
+```
+
+- 設定は環境変数 `DYNAMODB_ENDPOINT` と `DYNAMODB_TABLE_NAME`（どちらも必須。`make run` が `http://dynamodb-local:8000` と `weather-notify` を渡す）。待ち受けのポートは `api/openapi.yaml` の `servers` に合わせて 8080 で固定。
+- DynamoDB Local は `-inMemory` で動かしていて再起動するとデータとテーブルが消えるため、`cmd/local` は起動のたびに `weather-notify` テーブルがなければ作る（あればそのまま使う）。キャッシュを消したいときは `docker compose restart dynamodb-local` する。
+- DynamoDB Local はクレデンシャルを検証しないので、`cmd/local` はダミーのクレデンシャルで接続する（ホストの SSO の認証情報をコンテナに持ち込まない）。
 
 ### デプロイ（dev 環境）
 
@@ -78,7 +93,7 @@ DynamoDB の結合テストは testcontainers（DynamoDB Local）を使うため
 - `TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal`: 起動した DynamoDB Local のポートはホストに公開されるので、開発用コンテナからはホスト経由で接続する必要があるため（既定のままだとコンテナ自身の localhost に接続してしまう）。
 - `extra_hosts: host.docker.internal:host-gateway`: Docker Desktop では `host.docker.internal` が最初から引けるが、Linux（GitHub Actions のランナーなど）では引けないため。
 
-結合テストと `docker-compose.yml` の `dynamodb-local` サービスは、同じバージョンの DynamoDB Local のイメージを使う（バージョンを上げるときは両方をそろえる）。
+結合テスト（`internal/adapter/dynamostore` と `cmd/local`）と `docker-compose.yml` の `dynamodb-local` サービスは、同じバージョンの DynamoDB Local のイメージを使う（バージョンを上げるときはすべてそろえる）。
 
 ### ツールのバージョン
 
@@ -185,15 +200,75 @@ DynamoDB の結合テストは testcontainers（DynamoDB Local）を使うため
 ### 禁止する具体的なパターン（NG例）
 以下の形式のコメントは書かない:
 
-# ❌ 型・引数の説明（シグネチャで分かる）
-# price: 商品価格（float）
-# rate: 割引率（float, 0〜1）
+- ❌ 型・引数の説明（シグネチャで分かる）
 
-# ❌ 処理の言い換え（コードを読めば分かる）
-# リストをループしてフィルタリングする
+  ```
+  # price: 商品価格（float）
+  # rate: 割引率（float, 0〜1）
+  ```
 
-# ❌ 使用例（doctestまたはテストコードに書く）
-# 例: calculate_discount(1000, 0.2) → 800.0
+- ❌ 処理の言い換え（コードを読めば分かる）
 
-# ❌ 変更履歴・担当者（Gitログに書く）
-# 2024-03-01 〇〇対応のため修正
+  ```
+  # リストをループしてフィルタリングする
+  ```
+
+- ❌ 使用例（doctestまたはテストコードに書く）
+
+  ```
+  # 例: calculate_discount(1000, 0.2) → 800.0
+  ```
+
+- ❌ 変更履歴・担当者（Gitログに書く）
+
+  ```
+  # 2024-03-01 〇〇対応のため修正
+  ```
+
+- ❌ 関数・型の doc コメントで、名前とシグネチャを言い換えただけの1行目（Go の慣習の「<名前> は〜」で始める形でも書かない）
+
+  ```go
+  // newDynamoDBClient は endpoint の DynamoDB Local に接続するクライアントを返す。
+  ```
+
+- ❌ テスト関数・テストヘルパーで、テスト名やアサーションを言い換えただけのコメント
+
+  ```go
+  // 必須の環境変数が未設定または空のときは、どの変数が足りないかをエラーで示す。
+  ```
+
+- ❌ このファイルにすでに書いた手順や前提の繰り返し（Makefile のコメントなども含む）
+
+  ```make
+  # 先に docker compose up -d で dynamodb-local を起動しておく。
+  ```
+
+### 説明と WHY が混ざったコメント
+1つのコメントに処理の説明と WHY が混ざっているときは、説明の部分だけを消して WHY を残す。WHY だけになった doc コメントは、名前で始まらなくてよい。
+
+```go
+// ❌ 1行目は説明、2行目以降が WHY
+// ensureTable は tableName のテーブルがなければ作り、あればそのまま使う。
+// DynamoDB Local は -inMemory で動かしていて再起動するとテーブルが消えるため、起動のたびに呼ぶ。
+
+// ✅ WHY だけを残す
+// DynamoDB Local は -inMemory で動かしていて再起動するとテーブルが消えるため、起動のたびに呼ぶ。
+```
+
+### 読点（`、`）の打ち方
+読点は、打たないと区切りを読み違えるところにだけ打つ。「〜は、」「〜と、」のように助詞のたびに打たない。1文に読点が3つ以上要るときは、文を分ける。
+
+```go
+// ❌ 助詞のたびに読点を打っている
+// logger には、予報をキャッシュから返したか外部 API から取得したか（外部 API の呼び出し回数を追えるようにするため）と、
+// キャッシュへの保存の失敗を出力する。
+
+// ✅ 区切りが必要なところだけに打つ
+// 外部 API の呼び出し回数を追えるようにするため、予報をキャッシュから返したか外部 API から取得したかを logger に出力する。
+```
+
+### 残すコメントの例
+- 値や設定を選んだ理由（例: 待ち受けのポートを `api/openapi.yaml` の `servers` に合わせる、ダミーのクレデンシャルを使う理由）
+- コードからは読み取れない制約（例: 呼び出し側との約束として、引数に nil を渡せないこと、イメージのバージョンをほかのファイルとそろえること）
+- テストで、そのケースを確かめる理由や、入力が失敗する理由がコードから分からないもの（例: テーブル名 `"ab"` は3文字未満なので作成に失敗する）
+- Issue などで書くことが求められているパッケージコメント（目的を書き、処理の説明にしない）
