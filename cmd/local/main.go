@@ -85,7 +85,6 @@ func run(logger *slog.Logger) error {
 	return nil
 }
 
-// newDynamoDBClient は endpoint の DynamoDB Local に接続するクライアントを返す。
 // DynamoDB Local はクレデンシャルを検証しないため、ダミーの値を使う
 // （ホストの SSO の認証情報を開発用コンテナに持ち込まなくて済むようにするため）。
 func newDynamoDBClient(endpoint string) *dynamodb.Client {

@@ -42,7 +42,6 @@ type GetDailyForecast struct {
 	logger            *slog.Logger
 }
 
-// NewGetDailyForecast は forecastCache と weatherRepository を使う GetDailyForecast を返す。
 // logger には、予報をキャッシュから返したか外部 API から取得したか（外部 API の呼び出し回数を追えるようにするため）と、
 // キャッシュへの保存の失敗を出力する。
 // どの引数にも nil は渡せない。

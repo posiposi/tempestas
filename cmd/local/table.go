@@ -10,7 +10,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
-// ensureTable は tableName のテーブルがなければ作り、あればそのまま使う。
 // DynamoDB Local は -inMemory で動かしていて再起動するとテーブルが消えるため、起動のたびに呼ぶ。
 // キーは本番のテーブルと同じ PK / SK にする。TTL は設定しない（期限はアダプタが読み込み時にも確かめるため）。
 func ensureTable(ctx context.Context, client *dynamodb.Client, tableName string) error {

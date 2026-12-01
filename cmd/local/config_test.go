@@ -23,7 +23,6 @@ func TestLoadConfig(t *testing.T) {
 	}
 }
 
-// 必須の環境変数が未設定または空のときは、どの変数が足りないかをエラーで示す。
 func TestLoadConfig_MissingRequired(t *testing.T) {
 	tests := []struct {
 		name    string

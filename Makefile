@@ -25,7 +25,6 @@ build:
 		rm -f $(ZIP) && \
 		zip -X -j $(ZIP) $(BINARY)'
 
-# cmd/local を開発用コンテナで起動する。先に docker compose up -d で dynamodb-local を起動しておく。
 # - docker compose run は compose のネットワークに入るので、DynamoDB Local にはサービス名で接続できる
 # - docker compose run はサービスの ports を公開しないため、-p で 8080 を公開する
 # - go run ではなくビルドしたバイナリを exec し、Ctrl-C や docker stop のシグナルを cmd/local が直接受け取れるようにする

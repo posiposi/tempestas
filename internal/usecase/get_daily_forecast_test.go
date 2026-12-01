@@ -115,7 +115,6 @@ func parseLogRecords(t *testing.T, buf *bytes.Buffer) []logRecord {
 	return records
 }
 
-// assertInfoLog は、キャッシュから返したか外部 API から取得したかをログで判別できることを確かめる。
 func assertInfoLog(t *testing.T, records []logRecord, msg string, loc domain.Location, date domain.ForecastDate) {
 	t.Helper()
 	want := logRecord{Level: slog.LevelInfo.String(), Msg: msg, Location: loc.Code(), Date: date.String()}
