@@ -10,7 +10,7 @@ tempestas は、地域・日付を指定して天気予報を返すサーバー�
 
 - **MVPは `GET /weather` のみ。** 購読API、EventBridge（Scheduler とカスタムバス）、SQS、取得Lambda、通知Lambda、SES によるメール通知は次のフェーズで扱うため、頼まれない限り実装しない。完成形の通知フローは下記「通知フロー（次のフェーズ）」のとおり。
 - 進め方はウォーキングスケルトン方式（下記「進め方」の Step 1〜7）。まず Hello World を本番環境までデプロイし、IAM・ビルド・デプロイの経路を確立してから中身を足す。
-- 現時点では `cmd/api`（Lambda のエントリポイント。本物のアダプタはまだ組み立てておらず、常にエラーを返す仮のユースケースを渡しているので `GET /weather` は 500 を返す）、`internal/adapter/handler`（`GET /weather` のハンドラ。リクエストの検証とエラーから HTTP ステータスへの対応付け）、`cmd/local`（ローカル用の HTTP サーバー。本物のアダプタを組み立て、DynamoDB Local に接続する）、`make build`、`make run`、`terraform/envs/dev`（API Gateway + Lambda の定義。スロットリングは rate 5 / burst 10）、`internal/domain`（値オブジェクトとエンティティ `Forecast`）、`internal/usecase`（ユースケース `GetDailyForecast` と、ポート `ForecastCache` / `WeatherRepository`）、`internal/adapter/openmeteo`（`WeatherRepository` を実装する Open-Meteo のクライアント）、`internal/adapter/dynamostore`（`ForecastCache` を実装する DynamoDB のキャッシュ）のみ実装済み。Hello World は dev 環境にデプロイして疎通を確認済み（ハンドラを本実装したあとは未デプロイ）。下記のコマンドや構成のうち未実装のものは計画段階のもので、実装したら実際の内容に合わせてこのファイルを更新する。
+- 現時点では `cmd/api`（Lambda のエントリポイント。本物のアダプタはまだ組み立てておらず、常にエラーを返す仮のユースケースを渡しているので `GET /weather` は 500 を返す）、`internal/adapter/handler`（`GET /weather` のハンドラ。リクエストの検証とエラーから HTTP ステータスへの対応付け）、`cmd/local`（ローカル用の HTTP サーバー。本物のアダプタを組み立て、DynamoDB Local に接続する）、`make build`、`make run`、`terraform/envs/dev`（API Gateway + Lambda と DynamoDB テーブル `tempestas-dev-weather-notify` の定義。スロットリングは rate 5 / burst 10。Lambda の IAM ポリシーで許可する DynamoDB の操作はこのテーブルへの `GetItem` / `PutItem` だけ）、`internal/domain`（値オブジェクトとエンティティ `Forecast`）、`internal/usecase`（ユースケース `GetDailyForecast` と、ポート `ForecastCache` / `WeatherRepository`）、`internal/adapter/openmeteo`（`WeatherRepository` を実装する Open-Meteo のクライアント）、`internal/adapter/dynamostore`（`ForecastCache` を実装する DynamoDB のキャッシュ）のみ実装済み。Hello World は dev 環境にデプロイして疎通を確認済み（ハンドラを本実装したあとは未デプロイ）。下記のコマンドや構成のうち未実装のものは計画段階のもので、実装したら実際の内容に合わせてこのファイルを更新する。
 
 ## 進め方
 
@@ -129,7 +129,9 @@ DynamoDB の結合テストは testcontainers（DynamoDB Local）を使うため
 
 ### DynamoDB
 
-- テーブル `weather-notify`。次のフェーズで購読情報も同じテーブルに入れる**シングルテーブル設計**を前提にしている。
+- テーブルは1つだけ。次のフェーズで購読情報も同じテーブルに入れる**シングルテーブル設計**を前提にしている。
+- テーブル名は環境変数 `DYNAMODB_TABLE_NAME` で渡し、コードには書かない。AWS 上では、ほかのリソースと接頭辞をそろえて `tempestas-dev-weather-notify` にしている（Terraform が Lambda の環境変数に設定する）。ローカルの DynamoDB Local では `weather-notify`。
+- AWS 上のテーブルには PITR も削除保護も設定しない。キャッシュは消えても外部 API から取り直せるため。
 - キーは `PK = LOC#<location>`、`SK = DATE#<YYYY-MM-DD>`。MVPのアクセスパターンは `GetItem` 1種類だけ。
 - `expiresAt`（UNIX秒）は TTL 属性で、取得からおよそ3時間後に設定する。TTL は期限が来てもすぐにはアイテムを消さない（数日遅れることもある）ため、読み込むときにも `expiresAt` を現在時刻と比べ、期限切れならキャッシュにないものとして扱う。
 - 予報のアイテムの属性は次のとおり。PK には地域コードを自然キーとして使うので、**地域コードは一度公開したら変えない**。

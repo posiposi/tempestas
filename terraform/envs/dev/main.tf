@@ -5,6 +5,31 @@ locals {
   api_zip = "${path.module}/../../../build/api.zip"
 }
 
+# DynamoDB
+
+# PITR と削除保護を設定しないのは、キャッシュは消えても Open-Meteo から取り直せるため
+resource "aws_dynamodb_table" "weather_notify" {
+  name         = "${local.name_prefix}-weather-notify"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "PK"
+  range_key    = "SK"
+
+  attribute {
+    name = "PK"
+    type = "S"
+  }
+
+  attribute {
+    name = "SK"
+    type = "S"
+  }
+
+  ttl {
+    enabled        = true
+    attribute_name = "expiresAt"
+  }
+}
+
 # Lambda
 
 resource "aws_cloudwatch_log_group" "api" {
@@ -38,6 +63,15 @@ data "aws_iam_policy_document" "api" {
     ]
     resources = ["${aws_cloudwatch_log_group.api.arn}:*"]
   }
+
+  statement {
+    sid = "ReadWriteForecastCache"
+    actions = [
+      "dynamodb:GetItem",
+      "dynamodb:PutItem",
+    ]
+    resources = [aws_dynamodb_table.weather_notify.arn]
+  }
 }
 
 resource "aws_iam_role_policy" "api" {
@@ -56,6 +90,12 @@ resource "aws_lambda_function" "api" {
   source_code_hash = filebase64sha256(local.api_zip)
   memory_size      = 128
   timeout          = 10
+
+  environment {
+    variables = {
+      DYNAMODB_TABLE_NAME = aws_dynamodb_table.weather_notify.name
+    }
+  }
 
   logging_config {
     log_format = "JSON"
