@@ -1,4 +1,4 @@
-// Package dynamostore は DynamoDB のテーブル weather-notify を使う、ユースケースのポートの実装を提供する。
+// Package dynamostore は DynamoDB のテーブルを使う、ユースケースのポートの実装を提供する。
 // 次のフェーズで購読情報を同じテーブルに入れるときも、別の層は作らずこのパッケージに実装を足す。
 // アイテムの形とドメインの値との相互変換はこのパッケージに閉じ込め、ユースケースとドメインは保存方法を知らない。
 package dynamostore
