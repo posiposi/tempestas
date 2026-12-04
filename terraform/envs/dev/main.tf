@@ -7,7 +7,6 @@ locals {
 
 # DynamoDB
 
-# PITR と削除保護を設定しないのは、キャッシュは消えても Open-Meteo から取り直せるため
 resource "aws_dynamodb_table" "weather_notify" {
   name         = "${local.name_prefix}-weather-notify"
   billing_mode = "PAY_PER_REQUEST"
